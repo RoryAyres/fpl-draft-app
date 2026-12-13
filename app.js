@@ -65,21 +65,26 @@ const Utils = {
         const starters = teamData.starters || [];
         const bench = teamData.bench || [];
 
-        const effectiveXI = [
+        const activeXI = [
             ...starters.filter(p => !p.isSubbedOut),
             ...bench.filter(p => p.isSubbedIn)
         ].slice(0, 11);
 
-        let remaining = effectiveXI.filter(p => p.fixture?.status !== 'FT').length;
+        let remaining = activeXI.filter(p => p.fixture?.status !== 'FT').length;
 
-        const hasOpenSlot = starters.some(p => p.isSubbedOut || (p.fixture?.status === 'FT' && !(p.stats?.minutes > 0)));
-        if (hasOpenSlot && remaining < 11) {
-            const extraBenchPotential = bench.filter(b =>
+        const subbedInCount = bench.filter(p => p.isSubbedIn).length;
+        const deadStarters = starters.filter(p =>
+            p.isSubbedOut || (p.fixture?.status === 'FT' && !(p.stats?.minutes > 0))
+        ).length;
+        const unfilledSlots = Math.max(0, deadStarters - subbedInCount);
+
+        if (unfilledSlots > 0 && remaining < 11) {
+            const eligibleBench = bench.filter(b =>
                 !b.isSubbedIn &&
                 b.fixture?.status !== 'FT' &&
                 (b.stats?.minutes || 0) === 0
             ).length;
-            remaining = Math.min(11, remaining + extraBenchPotential);
+            remaining = Math.min(11, remaining + Math.min(unfilledSlots, eligibleBench));
         }
 
         remaining = Math.min(11, Math.max(0, remaining));
