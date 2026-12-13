@@ -1163,7 +1163,7 @@ const Render = {
                 else if (currentRank > prevRank) rankIcon = '<svg class="w-3.5 h-3.5 mx-auto arrow-down" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 14l-7 7m0 0l-7-7m7 7V3"></path></svg>';
             }
 
-            const rowClass = 'bg-gray-800/40';
+const rowClass = 'bg-gray-800/40';
             const fName = Utils.getManagerName(team.entryDetails);
             const rankTd = isInactive ? '' : `<td class="px-1.5 py-2.5 text-center">${rankIcon}</td>`;
             const teamFormHtml = UI.renderFormSquares(State.getTeamForm(team.league_entry));
@@ -1181,7 +1181,7 @@ const Render = {
                             <div class="text-xs font-bold text-gray-100 truncate max-w-[120px]">${team.entryDetails?.entry_name || 'Unknown'}</div>
                             <div class="flex items-center space-x-2">
                                 <div class="text-[10px] text-gray-400">${fName}</div>
-                                ${teamFormHtml}
+                                ${isInactive ? teamFormHtml : ''}
                             </div>
                         </td>
                         ${isInactive 
@@ -1200,7 +1200,7 @@ const Render = {
                             <div class="text-xs font-bold text-gray-100 truncate max-w-[120px]">${team.entryDetails?.entry_name || 'Unknown'}</div>
                             <div class="flex items-center space-x-2">
                                 <div class="text-[10px] text-gray-400">${fName}</div>
-                                ${teamFormHtml}
+                                ${isInactive ? teamFormHtml : ''}
                             </div>
                         </td>
                         <td class="px-2.5 py-2.5 text-center text-xs text-gray-300">${team.projectedTotalFPL}</td>
