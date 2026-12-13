@@ -65,17 +65,13 @@ const Utils = {
         const starters = teamData.starters || [];
         const bench = teamData.bench || [];
 
-        // Effective XI = starters not subbed out + bench players subbed in (capped at 11)
         const effectiveXI = [
             ...starters.filter(p => !p.isSubbedOut),
             ...bench.filter(p => p.isSubbedIn)
         ].slice(0, 11);
 
-        // Players in effective XI whose fixture is still Live or not yet started can still change score
         let remaining = effectiveXI.filter(p => p.fixture?.status !== 'FT').length;
 
-        // If any starter is marked subbed out or finished FT with 0 minutes and no sub has entered yet,
-        // an eligible un-finished bench player could still come on
         const hasOpenSlot = starters.some(p => p.isSubbedOut || (p.fixture?.status === 'FT' && !(p.stats?.minutes > 0)));
         if (hasOpenSlot && remaining < 11) {
             const extraBenchPotential = bench.filter(b =>
@@ -379,24 +375,28 @@ const API = {
         return data;
     },
     
-refreshData: async (manual = false) => {
-        const icon = DOM.el('refresh-icon');
+    refreshData: async (manual = false) => {
         try {
-            if (manual && icon) icon.classList.add('animate-spin');
-
-            State.bootstrapStatic = await API.fetchVercelProxy('bootstrap-static', true);
+            if (manual) {
+                const icon = DOM.el('refresh-icon');
+                if (icon) icon.classList.add('animate-spin');
+            }
+            
+            State.bootstrapStatic = await API.fetchVercelProxy('bootstrap-static', manual);
             if (State.bootstrapStatic?.teams) {
                 State.bootstrapStatic.teams.forEach(t => State.teamsData[t.id] = t);
             }
 
-            const eventsList = Utils.extractEventsArray(State.bootstrapStatic?.events);
-            let targetEvent = eventsList.find(e => e.is_current) || eventsList.find(e => e.is_next) || eventsList[0];
+            let eventsList = State.bootstrapStatic.events || [];
+            if (!Array.isArray(eventsList)) eventsList = Object.values(eventsList);
+            
+            let targetEvent = eventsList.find(e => e.is_current) || eventsList.find(e => e.is_next);
             const now = new Date();
             let phaseChanged = false;
 
             if (targetEvent) {
-                const deadline = targetEvent.deadline_time ? new Date(targetEvent.deadline_time) : null;
-                if (deadline && now >= deadline && !targetEvent.finished) {
+                const deadline = new Date(targetEvent.deadline_time);
+                if (now >= deadline && !targetEvent.finished) {
                     if (State.appPhase !== 'ACTIVE') phaseChanged = true;
                     State.appPhase = 'ACTIVE';
                     DOM.el('live-indicator')?.classList.remove('hidden');
@@ -416,30 +416,30 @@ refreshData: async (manual = false) => {
                 UI.buildNavigation();
             }
 
-            State.leagueDetails = await API.fetchVercelProxy(`league/${CONFIG.LEAGUE_ID}/details`, true);
+            State.leagueDetails = await API.fetchVercelProxy(`league/${CONFIG.LEAGUE_ID}/details`, manual);
             if (State.leagueDetails?.league_entries) {
                 State.leagueDetails.league_entries.forEach(entry => {
                     const existingLive = State.entries[entry.id]?.livePoints || 0;
                     State.entries[entry.id] = { ...entry, livePoints: existingLive };
                 });
             }
-
+            
             if (State.appPhase === 'INACTIVE') {
                 try {
-                    State.transactions = await API.fetchVercelProxy(`draft/league/${CONFIG.LEAGUE_ID}/transactions`, true);
-                    State.trades = await API.fetchVercelProxy(`draft/league/${CONFIG.LEAGUE_ID}/trades`, true);
-                } catch (err) {
+                    State.transactions = await API.fetchVercelProxy(`draft/league/${CONFIG.LEAGUE_ID}/transactions`, manual);
+                    State.trades = await API.fetchVercelProxy(`draft/league/${CONFIG.LEAGUE_ID}/trades`, manual);
+                } catch(err) {
                     console.warn("Could not fetch transactions or trades", err);
                 }
             }
-
+            
             if (State.appPhase === 'ACTIVE') {
-                State.liveScores = await API.fetchVercelProxy(`event/${State.currentGW}/live`, true);
-                State.plFixtures = await API.fetchVercelProxy(`fixtures/?event=${State.currentGW}`, true);
+                State.liveScores = await API.fetchVercelProxy(`event/${State.currentGW}/live`, manual);
+                State.plFixtures = await API.fetchVercelProxy(`fixtures/?event=${State.currentGW}`, manual);
 
-                const teamFetchPromises = (State.leagueDetails?.league_entries || []).map(async (entry) => {
+                const teamFetchPromises = State.leagueDetails.league_entries.map(async (entry) => {
                     try {
-                        const teamData = await API.fetchVercelProxy(`entry/${entry.entry_id}/event/${State.currentGW}`, true);
+                        const teamData = await API.fetchVercelProxy(`entry/${entry.entry_id}/event/${State.currentGW}`, manual);
                         State.teamEvents[entry.entry_id] = teamData;
                     } catch (err) {
                         console.warn(`Failed to fetch lineup for entry ${entry.entry_id}:`, err);
@@ -448,10 +448,10 @@ refreshData: async (manual = false) => {
 
                 await Promise.all(teamFetchPromises);
 
-                (State.leagueDetails?.league_entries || []).forEach(entry => {
+                State.leagueDetails.league_entries.forEach(entry => {
                     const lineup = State.teamEvents[entry.entry_id];
                     let total = 0;
-                    if (lineup && lineup.picks) {
+                    if(lineup && lineup.picks) {
                         const processedTeam = State.calculateLiveTeamData(lineup.picks);
                         total = processedTeam.totalPoints;
                     }
@@ -459,23 +459,21 @@ refreshData: async (manual = false) => {
                 });
             }
 
-            State.isUsingMockData = false;
-            DOM.el('mock-indicator')?.classList.add('hidden');
-            DOM.el('error-message')?.classList.add('hidden');
             UI.syncHeaderLinks();
             Render.currentTab();
-        } catch (e) {
-            console.error("Refresh failed:", e);
             if (manual) {
-                UI.showError(`Refresh failed: ${e.message}`);
+                setTimeout(() => {
+                    const icon = DOM.el('refresh-icon');
+                    if (icon) icon.classList.remove('animate-spin');
+                }, 500);
             }
-        } finally {
-            if (manual && icon) {
-                setTimeout(() => icon.classList.remove('animate-spin'), 400);
-            }
+        } catch (e) {
+            console.error("Background refresh failed:", e);
+            const icon = DOM.el('refresh-icon');
+            if (manual && icon) icon.classList.remove('animate-spin');
         }
     },
-        
+    
     init: async () => {
         try {
             UI.showLoading('Connecting to Premier League API...', `Loading League ID: ${CONFIG.LEAGUE_ID}`);
@@ -483,15 +481,15 @@ refreshData: async (manual = false) => {
             try {
                 State.bootstrapStatic = await API.fetchVercelProxy('bootstrap-static');
                 
-                const eventsData = Utils.extractEventsArray(State.bootstrapStatic?.events);
-                const currentGwId = (typeof State.bootstrapStatic?.events?.current === 'number')
-                    ? State.bootstrapStatic.events.current
-                    : (eventsData.find(e => e.is_current)?.id || eventsData.find(e => e.is_next)?.id || 1);
+                const currentGwId = State.bootstrapStatic.events?.current || 1;
+                const eventsData = Array.isArray(State.bootstrapStatic.events)
+                    ? State.bootstrapStatic.events
+                    : (State.bootstrapStatic.events?.data || []);
                 
-                let targetEvent = eventsData.find(e => e.id === currentGwId) || eventsData[0];
+                let targetEvent = eventsData.find(e => e.id === currentGwId);
                 const now = new Date();
 
-                if (targetEvent && targetEvent.deadline_time) {
+                if (targetEvent) {
                     const deadline = new Date(targetEvent.deadline_time);
                     
                     if (now >= deadline && !targetEvent.finished) {
@@ -523,7 +521,7 @@ refreshData: async (manual = false) => {
                     State.liveScores = await API.fetchVercelProxy(`event/${State.currentGW}/live`);
                     State.plFixtures = await API.fetchVercelProxy(`fixtures/?event=${State.currentGW}`);
 
-                    const teamFetchPromises = (State.leagueDetails?.league_entries || []).map(async (entry) => {
+                    const teamFetchPromises = State.leagueDetails.league_entries.map(async (entry) => {
                         try {
                             const teamData = await API.fetchVercelProxy(`entry/${entry.entry_id}/event/${State.currentGW}`); 
                             State.teamEvents[entry.entry_id] = teamData;
@@ -762,7 +760,6 @@ const Render = {
         const opponentName = oppTeam ? oppTeam.short_name : 'UNK';
         
         let status = '', colorClass = 'hidden';
-        // Only mark FT when match is finished or provisionally finished (not merely at 90' in stoppage time)
         if (fixture.finished || fixture.finished_provisional) { 
             status = 'FT'; colorClass = 'text-gray-400 bg-gray-800/80 border-gray-700'; 
         } 
