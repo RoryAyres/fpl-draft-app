@@ -23,33 +23,33 @@
 </head>
 <body class="bg-gray-900 text-gray-100 h-screen flex flex-col overflow-hidden select-none">
 
-    <div id="ptr-element" class="absolute top-0 inset-x-0 h-14 flex items-center justify-center bg-gray-800 text-gray-400 text-xs font-semibold z-50 transform -translate-y-full opacity-0 shadow-inner">
+    <div id="ptr-element" class="absolute top-0 inset-x-0 h-14 flex items-center justify-center bg-gray-800 text-gray-400 text-xs font-semibold z-50 transform -translate-y-full opacity-0 shadow-inner pointer-events-none">
         <svg id="ptr-icon" class="w-5 h-5 mr-2 animate-spin text-emerald-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>
         <span id="ptr-text">Pull down to refresh...</span>
     </div>
 
-    <header class="bg-gray-800/90 backdrop-blur-md border-b border-gray-700/60 z-20 sticky top-0">
-        <div class="max-w-4xl mx-auto px-3 py-2.5 flex justify-between items-center">
-            <h1 class="text-base font-extrabold text-white tracking-tight flex items-center">
-                <svg class="w-5 h-5 mr-1.5 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"></path></svg>
-                FPL Draft Live
+    <header class="bg-gray-800/95 backdrop-blur-md border-b border-gray-700/60 z-20 sticky top-0 w-full">
+        <div class="max-w-4xl mx-auto px-2.5 sm:px-3 py-2 flex items-center justify-between gap-2 min-w-0">
+            <h1 class="text-sm sm:text-base font-extrabold text-white tracking-tight flex items-center min-w-0 shrink">
+                <svg class="w-4 h-4 sm:w-5 sm:h-5 mr-1 text-emerald-400 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"></path></svg>
+                <span class="truncate">FPL Draft Live</span>
             </h1>
             
-            <div class="flex items-center space-x-2">
-                <button id="refresh-btn" type="button" onclick="API.refreshData(true)" class="p-1.5 bg-gray-700/50 hover:bg-gray-700 rounded-full text-gray-300 hover:text-white transition-colors active:scale-95 cursor-pointer" title="Refresh Data">
+            <div class="flex items-center space-x-1.5 sm:space-x-2 flex-shrink-0">
+                <button id="refresh-btn" type="button" onclick="API.refreshData(true)" class="p-2 bg-gray-700/60 hover:bg-gray-700 rounded-full text-gray-200 hover:text-white transition-colors active:scale-95 cursor-pointer flex-shrink-0 touch-manipulation" title="Refresh Data" aria-label="Refresh Data">
                     <svg id="refresh-icon" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>
                 </button>
 
-                <div class="text-xs font-medium bg-gray-900/60 px-2.5 py-1 rounded-full text-gray-300 border border-gray-700/50 flex items-center space-x-1.5">
-                    <a id="league-name-display" href="https://draft.premierleague.com/" target="_blank" rel="noopener noreferrer" class="truncate max-w-[100px] hover:text-emerald-400 transition-colors" title="Open FPL Draft">Loading...</a>
-                    <a id="header-gw-status" href="https://draft.premierleague.com/" target="_blank" rel="noopener noreferrer" class="border-l border-gray-700 pl-1.5 font-bold hover:underline hidden" title="Open FPL Draft"></a>
-                    <span id="live-indicator" class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse hidden" title="Live Connection"></span>
-                    <span id="mock-indicator" class="w-2 h-2 rounded-full bg-amber-400 hidden" title="Mock Mode"></span>
+                <div class="text-[11px] sm:text-xs font-medium bg-gray-900/70 px-2 py-1 rounded-full text-gray-300 border border-gray-700/50 flex items-center space-x-1.5 flex-shrink-0">
+                    <a id="league-name-display" href="https://draft.premierleague.com/" target="_blank" rel="noopener noreferrer" class="truncate max-w-[72px] sm:max-w-[120px] hover:text-emerald-400 transition-colors" title="Open FPL Draft">Loading...</a>
+                    <a id="header-gw-status" href="https://draft.premierleague.com/" target="_blank" rel="noopener noreferrer" class="border-l border-gray-700 pl-1.5 font-bold hover:underline whitespace-nowrap hidden" title="Open FPL Draft"></a>
+                    <span id="live-indicator" class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse flex-shrink-0 hidden" title="Live Connection"></span>
+                    <span id="mock-indicator" class="w-2 h-2 rounded-full bg-amber-400 flex-shrink-0 hidden" title="Mock Mode"></span>
                 </div>
             </div>
         </div>
         
-        <nav id="nav-tabs" class="max-w-4xl mx-auto px-3 flex overflow-x-auto no-scrollbar border-t border-gray-700/40">
+        <nav id="nav-tabs" class="max-w-4xl mx-auto px-2 sm:px-3 flex overflow-x-auto no-scrollbar border-t border-gray-700/40">
             <!-- Dynamically populated by JS based on Active/Inactive State -->
         </nav>
     </header>

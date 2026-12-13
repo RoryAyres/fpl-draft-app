@@ -379,17 +379,12 @@ const API = {
         return data;
     },
     
-    refreshData: async (manual = false) => {
+refreshData: async (manual = false) => {
         const icon = DOM.el('refresh-icon');
         try {
             if (manual && icon) icon.classList.add('animate-spin');
 
-            if (State.isUsingMockData) {
-                Render.currentTab();
-                return;
-            }
-            
-            State.bootstrapStatic = await API.fetchVercelProxy('bootstrap-static', manual);
+            State.bootstrapStatic = await API.fetchVercelProxy('bootstrap-static', true);
             if (State.bootstrapStatic?.teams) {
                 State.bootstrapStatic.teams.forEach(t => State.teamsData[t.id] = t);
             }
@@ -400,8 +395,8 @@ const API = {
             let phaseChanged = false;
 
             if (targetEvent) {
-                const deadline = new Date(targetEvent.deadline_time);
-                if (now >= deadline && !targetEvent.finished) {
+                const deadline = targetEvent.deadline_time ? new Date(targetEvent.deadline_time) : null;
+                if (deadline && now >= deadline && !targetEvent.finished) {
                     if (State.appPhase !== 'ACTIVE') phaseChanged = true;
                     State.appPhase = 'ACTIVE';
                     DOM.el('live-indicator')?.classList.remove('hidden');
@@ -421,30 +416,30 @@ const API = {
                 UI.buildNavigation();
             }
 
-            State.leagueDetails = await API.fetchVercelProxy(`league/${CONFIG.LEAGUE_ID}/details`, manual);
+            State.leagueDetails = await API.fetchVercelProxy(`league/${CONFIG.LEAGUE_ID}/details`, true);
             if (State.leagueDetails?.league_entries) {
                 State.leagueDetails.league_entries.forEach(entry => {
                     const existingLive = State.entries[entry.id]?.livePoints || 0;
                     State.entries[entry.id] = { ...entry, livePoints: existingLive };
                 });
             }
-            
+
             if (State.appPhase === 'INACTIVE') {
                 try {
-                    State.transactions = await API.fetchVercelProxy(`draft/league/${CONFIG.LEAGUE_ID}/transactions`, manual);
-                    State.trades = await API.fetchVercelProxy(`draft/league/${CONFIG.LEAGUE_ID}/trades`, manual);
-                } catch(err) {
+                    State.transactions = await API.fetchVercelProxy(`draft/league/${CONFIG.LEAGUE_ID}/transactions`, true);
+                    State.trades = await API.fetchVercelProxy(`draft/league/${CONFIG.LEAGUE_ID}/trades`, true);
+                } catch (err) {
                     console.warn("Could not fetch transactions or trades", err);
                 }
             }
-            
+
             if (State.appPhase === 'ACTIVE') {
-                State.liveScores = await API.fetchVercelProxy(`event/${State.currentGW}/live`, manual);
-                State.plFixtures = await API.fetchVercelProxy(`fixtures/?event=${State.currentGW}`, manual);
+                State.liveScores = await API.fetchVercelProxy(`event/${State.currentGW}/live`, true);
+                State.plFixtures = await API.fetchVercelProxy(`fixtures/?event=${State.currentGW}`, true);
 
                 const teamFetchPromises = (State.leagueDetails?.league_entries || []).map(async (entry) => {
                     try {
-                        const teamData = await API.fetchVercelProxy(`entry/${entry.entry_id}/event/${State.currentGW}`, manual);
+                        const teamData = await API.fetchVercelProxy(`entry/${entry.entry_id}/event/${State.currentGW}`, true);
                         State.teamEvents[entry.entry_id] = teamData;
                     } catch (err) {
                         console.warn(`Failed to fetch lineup for entry ${entry.entry_id}:`, err);
@@ -456,7 +451,7 @@ const API = {
                 (State.leagueDetails?.league_entries || []).forEach(entry => {
                     const lineup = State.teamEvents[entry.entry_id];
                     let total = 0;
-                    if(lineup && lineup.picks) {
+                    if (lineup && lineup.picks) {
                         const processedTeam = State.calculateLiveTeamData(lineup.picks);
                         total = processedTeam.totalPoints;
                     }
@@ -464,17 +459,23 @@ const API = {
                 });
             }
 
+            State.isUsingMockData = false;
+            DOM.el('mock-indicator')?.classList.add('hidden');
+            DOM.el('error-message')?.classList.add('hidden');
             UI.syncHeaderLinks();
             Render.currentTab();
         } catch (e) {
-            console.error("Background refresh failed:", e);
+            console.error("Refresh failed:", e);
+            if (manual) {
+                UI.showError(`Refresh failed: ${e.message}`);
+            }
         } finally {
             if (manual && icon) {
                 setTimeout(() => icon.classList.remove('animate-spin'), 400);
             }
         }
     },
-    
+        
     init: async () => {
         try {
             UI.showLoading('Connecting to Premier League API...', `Loading League ID: ${CONFIG.LEAGUE_ID}`);
