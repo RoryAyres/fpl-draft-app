@@ -1,18 +1,25 @@
 const urlParams = new URLSearchParams(window.location.search);
 const CONFIG = {
     LEAGUE_ID: urlParams.get('league') || 238,
-    PROXY_URL: 'https://fpl-draft-app-iota.vercel.app/api/proxy?path=' 
+    PROXY_URL: 'https://fpl-draft-app-iota.vercel.app/api/proxy?path=',
+    DRAFT_URL: 'https://draft.premierleague.com/'
 };
 
 const DOM = {
     cache: {},
-    el: (id) => DOM.cache[id] || (DOM.cache[id] = document.getElementById(id))
+    el: (id) => document.getElementById(id)
 };
 
 const Utils = {
     getManagerName: (teamInfo) => {
         if (!teamInfo) return '';
         return teamInfo.player_first_name === "Rory" ? "Rory A" : teamInfo.player_first_name;
+    },
+    extractEventsArray: (events) => {
+        if (!events) return [];
+        if (Array.isArray(events)) return events;
+        if (Array.isArray(events.data)) return events.data;
+        return Object.values(events).filter(v => v && typeof v === 'object' && v.id);
     },
     processAutoSubs: (starters, bench, formation) => {
         const hasPlayed = (stats) => stats && (stats.minutes > 0 || stats.yellow_cards > 0 || stats.red_cards > 0);
@@ -49,6 +56,40 @@ const Utils = {
                 }
             }
         });
+    },
+    getPlayableCounts: (teamData) => {
+        if (!teamData || !teamData.starters) {
+            return { played: 0, remaining: 0 };
+        }
+
+        const starters = teamData.starters || [];
+        const bench = teamData.bench || [];
+
+        // Effective XI = starters not subbed out + bench players subbed in (capped at 11)
+        const effectiveXI = [
+            ...starters.filter(p => !p.isSubbedOut),
+            ...bench.filter(p => p.isSubbedIn)
+        ].slice(0, 11);
+
+        // Players in effective XI whose fixture is still Live or not yet started can still change score
+        let remaining = effectiveXI.filter(p => p.fixture?.status !== 'FT').length;
+
+        // If any starter is marked subbed out or finished FT with 0 minutes and no sub has entered yet,
+        // an eligible un-finished bench player could still come on
+        const hasOpenSlot = starters.some(p => p.isSubbedOut || (p.fixture?.status === 'FT' && !(p.stats?.minutes > 0)));
+        if (hasOpenSlot && remaining < 11) {
+            const extraBenchPotential = bench.filter(b =>
+                !b.isSubbedIn &&
+                b.fixture?.status !== 'FT' &&
+                (b.stats?.minutes || 0) === 0
+            ).length;
+            remaining = Math.min(11, remaining + extraBenchPotential);
+        }
+
+        remaining = Math.min(11, Math.max(0, remaining));
+        const played = Math.min(11, Math.max(0, 11 - remaining));
+
+        return { played, remaining };
     }
 };
 
@@ -149,6 +190,20 @@ const UI = {
     showError: (msg) => {
         DOM.el('error-text').innerText = msg;
         DOM.el('error-message').classList.remove('hidden');
+    },
+    syncHeaderLinks: () => {
+        const leagueLinkEl = DOM.el('league-name-display');
+        if (leagueLinkEl) {
+            leagueLinkEl.innerText = State.leagueDetails?.league?.name || 'League';
+            leagueLinkEl.href = CONFIG.DRAFT_URL;
+        }
+        const headerGwEl = DOM.el('header-gw-status');
+        if (headerGwEl && State.currentGW) {
+            headerGwEl.innerText = `GW ${State.currentGW}`;
+            headerGwEl.href = CONFIG.DRAFT_URL;
+            headerGwEl.className = `border-l border-gray-700 pl-1.5 font-bold hover:underline ${State.appPhase === 'ACTIVE' ? 'text-emerald-400' : 'text-gray-400'}`;
+            headerGwEl.classList.remove('hidden');
+        }
     },
     buildNavigation: () => {
         const nav = DOM.el('nav-tabs');
@@ -325,18 +380,22 @@ const API = {
     },
     
     refreshData: async (manual = false) => {
+        const icon = DOM.el('refresh-icon');
         try {
-            if (manual) {
-                const icon = DOM.el('refresh-icon');
-                if (icon) icon.classList.add('animate-spin');
+            if (manual && icon) icon.classList.add('animate-spin');
+
+            if (State.isUsingMockData) {
+                Render.currentTab();
+                return;
             }
             
             State.bootstrapStatic = await API.fetchVercelProxy('bootstrap-static', manual);
-            
-            let eventsList = State.bootstrapStatic.events || [];
-            if (!Array.isArray(eventsList)) eventsList = Object.values(eventsList);
-            
-            let targetEvent = eventsList.find(e => e.is_current) || eventsList.find(e => e.is_next);
+            if (State.bootstrapStatic?.teams) {
+                State.bootstrapStatic.teams.forEach(t => State.teamsData[t.id] = t);
+            }
+
+            const eventsList = Utils.extractEventsArray(State.bootstrapStatic?.events);
+            let targetEvent = eventsList.find(e => e.is_current) || eventsList.find(e => e.is_next) || eventsList[0];
             const now = new Date();
             let phaseChanged = false;
 
@@ -345,23 +404,17 @@ const API = {
                 if (now >= deadline && !targetEvent.finished) {
                     if (State.appPhase !== 'ACTIVE') phaseChanged = true;
                     State.appPhase = 'ACTIVE';
-                    DOM.el('live-indicator').classList.remove('hidden');
+                    DOM.el('live-indicator')?.classList.remove('hidden');
                 } else {
                     if (State.appPhase !== 'INACTIVE') phaseChanged = true;
                     State.appPhase = 'INACTIVE';
-                    DOM.el('live-indicator').classList.add('hidden');
+                    DOM.el('live-indicator')?.classList.add('hidden');
                     if (targetEvent.finished) {
                         targetEvent = eventsList.find(e => e.id === targetEvent.id + 1) || targetEvent;
                     }
                 }
                 State.currentGW = targetEvent.id;
                 State.targetEvent = targetEvent;
-                
-                const headerGwEl = DOM.el('header-gw-status');
-                if (headerGwEl) {
-                    headerGwEl.innerText = `GW ${State.currentGW}`;
-                    headerGwEl.className = `border-l border-gray-700 pl-1.5 font-bold ${State.appPhase === 'ACTIVE' ? 'text-emerald-400' : 'text-gray-400'}`;
-                }
             }
 
             if (phaseChanged) {
@@ -369,6 +422,12 @@ const API = {
             }
 
             State.leagueDetails = await API.fetchVercelProxy(`league/${CONFIG.LEAGUE_ID}/details`, manual);
+            if (State.leagueDetails?.league_entries) {
+                State.leagueDetails.league_entries.forEach(entry => {
+                    const existingLive = State.entries[entry.id]?.livePoints || 0;
+                    State.entries[entry.id] = { ...entry, livePoints: existingLive };
+                });
+            }
             
             if (State.appPhase === 'INACTIVE') {
                 try {
@@ -383,7 +442,7 @@ const API = {
                 State.liveScores = await API.fetchVercelProxy(`event/${State.currentGW}/live`, manual);
                 State.plFixtures = await API.fetchVercelProxy(`fixtures/?event=${State.currentGW}`, manual);
 
-                const teamFetchPromises = State.leagueDetails.league_entries.map(async (entry) => {
+                const teamFetchPromises = (State.leagueDetails?.league_entries || []).map(async (entry) => {
                     try {
                         const teamData = await API.fetchVercelProxy(`entry/${entry.entry_id}/event/${State.currentGW}`, manual);
                         State.teamEvents[entry.entry_id] = teamData;
@@ -394,7 +453,7 @@ const API = {
 
                 await Promise.all(teamFetchPromises);
 
-                State.leagueDetails.league_entries.forEach(entry => {
+                (State.leagueDetails?.league_entries || []).forEach(entry => {
                     const lineup = State.teamEvents[entry.entry_id];
                     let total = 0;
                     if(lineup && lineup.picks) {
@@ -405,17 +464,14 @@ const API = {
                 });
             }
 
+            UI.syncHeaderLinks();
             Render.currentTab();
-            if (manual) {
-                setTimeout(() => {
-                    const icon = DOM.el('refresh-icon');
-                    if (icon) icon.classList.remove('animate-spin');
-                }, 500);
-            }
         } catch (e) {
             console.error("Background refresh failed:", e);
-            const icon = DOM.el('refresh-icon');
-            if (manual && icon) icon.classList.remove('animate-spin');
+        } finally {
+            if (manual && icon) {
+                setTimeout(() => icon.classList.remove('animate-spin'), 400);
+            }
         }
     },
     
@@ -426,20 +482,20 @@ const API = {
             try {
                 State.bootstrapStatic = await API.fetchVercelProxy('bootstrap-static');
                 
-                const currentGwId = State.bootstrapStatic.events?.current || 1;
-                const eventsData = Array.isArray(State.bootstrapStatic.events)
-                    ? State.bootstrapStatic.events
-                    : (State.bootstrapStatic.events?.data || []);
+                const eventsData = Utils.extractEventsArray(State.bootstrapStatic?.events);
+                const currentGwId = (typeof State.bootstrapStatic?.events?.current === 'number')
+                    ? State.bootstrapStatic.events.current
+                    : (eventsData.find(e => e.is_current)?.id || eventsData.find(e => e.is_next)?.id || 1);
                 
-                let targetEvent = eventsData.find(e => e.id === currentGwId);
+                let targetEvent = eventsData.find(e => e.id === currentGwId) || eventsData[0];
                 const now = new Date();
 
-                if (targetEvent) {
+                if (targetEvent && targetEvent.deadline_time) {
                     const deadline = new Date(targetEvent.deadline_time);
                     
                     if (now >= deadline && !targetEvent.finished) {
                         State.appPhase = 'ACTIVE';
-                        DOM.el('live-indicator').classList.remove('hidden');
+                        DOM.el('live-indicator')?.classList.remove('hidden');
                     } else {
                         State.appPhase = 'INACTIVE';
                         if (targetEvent.finished) {
@@ -466,7 +522,7 @@ const API = {
                     State.liveScores = await API.fetchVercelProxy(`event/${State.currentGW}/live`);
                     State.plFixtures = await API.fetchVercelProxy(`fixtures/?event=${State.currentGW}`);
 
-                    const teamFetchPromises = State.leagueDetails.league_entries.map(async (entry) => {
+                    const teamFetchPromises = (State.leagueDetails?.league_entries || []).map(async (entry) => {
                         try {
                             const teamData = await API.fetchVercelProxy(`entry/${entry.entry_id}/event/${State.currentGW}`); 
                             State.teamEvents[entry.entry_id] = teamData;
@@ -485,7 +541,7 @@ const API = {
                 
                 State.isUsingMockData = true;
                 UI.showLoading('Loading Mock Data...', 'Previewing UI without live connection.');
-                DOM.el('mock-indicator').classList.remove('hidden');
+                DOM.el('mock-indicator')?.classList.remove('hidden');
                 
                 State.bootstrapStatic = MockData.getBootstrap();
                 State.leagueDetails = MockData.getLeague();
@@ -499,14 +555,8 @@ const API = {
                 });
             }
 
-            if (State.bootstrapStatic.teams) {
+            if (State.bootstrapStatic?.teams) {
                 State.bootstrapStatic.teams.forEach(t => State.teamsData[t.id] = t);
-            }
-            
-            const leagueLinkEl = DOM.el('league-name-display');
-            if (leagueLinkEl) {
-                leagueLinkEl.innerText = State.leagueDetails?.league?.name || 'League';
-                leagueLinkEl.href = 'https://draft.premierleague.com/';
             }
             
             if (State.leagueDetails && State.leagueDetails.league_entries) {
@@ -515,12 +565,7 @@ const API = {
                 });
             }
 
-            const headerGwEl = DOM.el('header-gw-status');
-            if (headerGwEl) {
-                headerGwEl.innerText = `GW ${State.currentGW}`;
-                headerGwEl.className = `border-l border-gray-700 pl-1.5 font-bold ${State.appPhase === 'ACTIVE' ? 'text-emerald-400' : 'text-gray-400'}`;
-                headerGwEl.classList.remove('hidden');
-            }
+            UI.syncHeaderLinks();
 
             if (State.appPhase === 'ACTIVE' && State.leagueDetails && State.leagueDetails.league_entries) {
                 State.leagueDetails.league_entries.forEach(entry => {
@@ -716,7 +761,8 @@ const Render = {
         const opponentName = oppTeam ? oppTeam.short_name : 'UNK';
         
         let status = '', colorClass = 'hidden';
-        if (fixture.finished || fixture.finished_provisional || (fixture.started && fixture.minutes >= 90)) { 
+        // Only mark FT when match is finished or provisionally finished (not merely at 90' in stoppage time)
+        if (fixture.finished || fixture.finished_provisional) { 
             status = 'FT'; colorClass = 'text-gray-400 bg-gray-800/80 border-gray-700'; 
         } 
         else if (fixture.started) { 
@@ -756,6 +802,9 @@ const Render = {
             
             const t1FormHtml = isInactive ? UI.renderFormSquares(State.getTeamForm(t1.id)) : '';
             const t2FormHtml = isInactive ? UI.renderFormSquares(State.getTeamForm(t2.id), true) : '';
+
+            let t1CounterHtml = '';
+            let t2CounterHtml = '';
 
             let detailsHtml = '<div class="p-3 text-center text-xs text-gray-500">Live lineups are not available until after the deadline passes.</div>';
             
@@ -807,6 +856,12 @@ const Render = {
                 if (t1Lineup && t2Lineup && t1Lineup.picks && t2Lineup.picks) {
                     const t1Data = State.calculateLiveTeamData(t1Lineup.picks);
                     const t2Data = State.calculateLiveTeamData(t2Lineup.picks);
+
+                    const c1 = Utils.getPlayableCounts(t1Data);
+                    const c2 = Utils.getPlayableCounts(t2Data);
+
+                    t1CounterHtml = `<div class="text-[9px] text-gray-400 font-mono mt-0.5 truncate">${c1.played} played · <span class="${c1.remaining > 0 ? 'text-emerald-400 font-semibold' : 'text-gray-500'}">${c1.remaining} left</span></div>`;
+                    t2CounterHtml = `<div class="text-[9px] text-gray-400 font-mono mt-0.5 truncate">${c2.played} played · <span class="${c2.remaining > 0 ? 'text-emerald-400 font-semibold' : 'text-gray-500'}">${c2.remaining} left</span></div>`;
 
                     const buildCondensedPlayer = (pick, isBench, isAway) => {
                         if (!pick) return '';
@@ -887,13 +942,14 @@ const Render = {
 
             compiledHtml += `
                 <div class="bg-gray-800/90 rounded-xl shadow border border-gray-700/60 overflow-hidden cursor-pointer hover:bg-gray-750 transition-colors" onclick="document.getElementById('fixture-details-${idx}').classList.toggle('hidden'); this.querySelector('.chevron').classList.toggle('rotate-180')">
-                    <div class="flex items-stretch min-h-[64px] relative py-2 pb-3.5">
+                    <div class="flex items-stretch min-h-[68px] relative py-2 pb-3.5">
                         <div class="absolute left-1/2 transform -translate-x-1/2 bottom-0.5 text-gray-600 chevron transition-transform duration-200">
                             <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path></svg>
                         </div>
                         <div class="flex-1 flex flex-col justify-center px-3 min-w-0">
                             <div class="text-[10px] text-gray-400 truncate">${t1Name}</div>
                             <div class="text-xs sm:text-sm font-bold truncate ${hl1}">${t1.entry_name}</div>
+                            ${t1CounterHtml}
                             ${t1FormHtml}
                         </div>
                         <div class="w-20 flex items-center justify-center bg-gray-900/40 border-x border-gray-700/50 flex-shrink-0 z-10 my-[-8px]">
@@ -906,6 +962,7 @@ const Render = {
                         <div class="flex-1 flex flex-col justify-center px-3 text-right min-w-0">
                             <div class="text-[10px] text-gray-400 truncate">${t2Name}</div>
                             <div class="text-xs sm:text-sm font-bold truncate ${hl2}">${t2.entry_name}</div>
+                            ${t2CounterHtml}
                             ${t2FormHtml}
                         </div>
                     </div>
@@ -1071,7 +1128,7 @@ const Render = {
                 const p2 = State.entries[entry2]?.livePoints || 0;
                 
                 liveH2H[entry1] = { pts: p1>p2 ? 3 : p1===p2 ? 1 : 0, w: p1>p2?1:0, d: p1===p2?1:0, l: p1<p2?1:0, res: p1>p2?'W':p1===p2?'D':'L' };
-                liveH2H[entry2] = { pts: p2>p1 ? 3 : p1===p2 ? 1 : 0, w: p2>p1?1:0, d: p2===p1?1:0, l: p2<p1?1:0, res: p2>p1?'W':p2===p1?'D':'L' };
+                liveH2H[entry2] = { pts: p2>p1 ? 3 : p1===p2 ? 1 : 0, w: p2>p1?1:0, d: p1===p2?1:0, l: p2<p1?1:0, res: p2>p1?'W':p2===p1?'D':'L' };
             });
         }
 
@@ -1155,7 +1212,6 @@ const Render = {
 
 let touchstartY = 0;
 let touchendY = 0;
-// Note: We use document.getElementById here initially because these might be called before API.init
 const mainContainer = document.getElementById('main-scroll-container');
 const ptrEl = document.getElementById('ptr-element');
 
